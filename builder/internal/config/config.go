@@ -51,3 +51,7 @@ func GetLinuxRuntimeStandaloneURL() string {
 func GetLinuxRuntimeStandaloneSHA256() string {
 	return viper.GetString("linux_runtime.standalone_sha256")
 }
+
+func GetLinuxRuntimeVersion() string {
+	return viper.GetString("linux_runtime.version")
+}

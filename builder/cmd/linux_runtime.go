@@ -42,9 +42,11 @@ func buildLinuxRuntime() error {
 		return err
 	}
 	repoRoot := filepath.Dir(pyProject)
-	version := strings.TrimSpace(readFirstLine(filepath.Join(repoRoot, "VERSION")))
-	if version == "" {
-		version = config.GetVersion()
+	appVersion := strings.TrimSpace(readFirstLine(filepath.Join(repoRoot, "VERSION")))
+	runtimeVersion := config.GetLinuxRuntimeVersion()
+	if runtimeVersion == "" {
+		// Python 版本 + 依赖快照日期；依赖变化时手动更新
+		runtimeVersion = "3.11.18.20261127"
 	}
 	pythonVersion := config.GetLinuxRuntimePythonVersion()
 	standaloneURL := config.GetLinuxRuntimeStandaloneURL()
@@ -158,7 +160,7 @@ func buildLinuxRuntime() error {
 	// 7. 打包
 	if linuxRuntimeOutput == "" {
 		linuxRuntimeOutput = filepath.Join(repoRoot, "releases_linux",
-			fmt.Sprintf("phis-runtime-linux-%s-x86_64.tar.zst", version))
+			fmt.Sprintf("phis-runtime-linux-%s-x86_64.tar.zst", runtimeVersion))
 	}
 	if err := os.MkdirAll(filepath.Dir(linuxRuntimeOutput), 0o755); err != nil {
 		return err
@@ -172,7 +174,7 @@ func buildLinuxRuntime() error {
 		fmt.Printf("Linux runtime: %s (%.1f MB)\n", linuxRuntimeOutput, float64(info.Size())/1024/1024)
 	}
 	// 同步到打包目录，供 makepkg / dpkg 直接使用
-	for _, dir := range []string{"packaging/arch", "packaging/debian"} {
+	for _, dir := range []string{"packaging/arch/phis-runtime", "packaging/debian"} {
 		dst := filepath.Join(repoRoot, dir, filepath.Base(linuxRuntimeOutput))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
@@ -181,8 +183,184 @@ func buildLinuxRuntime() error {
 			return err
 		}
 	}
+	// 记录运行时版本，供 app 包声明依赖
+	for _, path := range []string{
+		filepath.Join(repoRoot, "packaging/arch/phis-runtime/VERSION"),
+		filepath.Join(repoRoot, "packaging/debian/runtime-version"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(runtimeVersion+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+
+	// 8. 生成运行时安装器（.run，只装环境）
+	runtimeRun := filepath.Join(repoRoot, "releases_linux",
+		fmt.Sprintf("phis-runtime-%s-linux-x86_64.run", runtimeVersion))
+	if err := buildRuntimeRunInstaller(workDir, runtimeDir, runtimeVersion, appVersion, runtimeRun); err != nil {
+		return err
+	}
+	fmt.Printf("Runtime installer: %s\n", runtimeRun)
 	return nil
 }
+
+// buildRuntimeRunInstaller 把 runtime/ 打成自解压 .run，只安装 Python 环境。
+func buildRuntimeRunInstaller(workDir, runtimeDir, runtimeVersion, appVersion, out string) error {
+	payload := filepath.Join(workDir, "run-payload")
+	os.RemoveAll(payload)
+	if err := os.MkdirAll(payload, 0o755); err != nil {
+		return err
+	}
+	if err := copyDirTree(runtimeDir, payload); err != nil {
+		return err
+	}
+	os.WriteFile(filepath.Join(payload, "VERSION"), []byte(runtimeVersion+"\n"), 0o644)
+	os.WriteFile(filepath.Join(payload, "uninstall.sh"), []byte(runtimeUninstallScript), 0o755)
+
+	payloadTar := filepath.Join(workDir, "runtime-payload.tar.zst")
+	if err := runCmd(payload, "tar", "--zstd", "--owner=0", "--group=0", "-cf", payloadTar, "."); err != nil {
+		return err
+	}
+	sum, err := fileSHA256(payloadTar)
+	if err != nil {
+		return err
+	}
+	header := strings.NewReplacer(
+		"{{RUNTIME_VERSION}}", runtimeVersion,
+		"{{APP_VERSION}}", appVersion,
+		"{{SHA256}}", sum,
+	).Replace(runtimeInstallerHeader)
+	return writeRunFile(out, header, payloadTar)
+}
+
+func copyDirTree(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode())
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := copyFileTo(path, target); err != nil {
+			return err
+		}
+		return os.Chmod(target, info.Mode())
+	})
+}
+
+func writeRunFile(out, header, payloadTar string) error {
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(header); err != nil {
+		f.Close()
+		return err
+	}
+	in, err := os.Open(payloadTar)
+	if err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := io.Copy(f, in); err != nil {
+		in.Close()
+		f.Close()
+		return err
+	}
+	in.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(out, 0o755)
+}
+
+const runtimeUninstallScript = `#!/bin/sh
+set -eu
+PREFIX=$(cd "$(dirname "$0")" && pwd)
+rm -rf "$PREFIX"
+echo "运行时已卸载: $PREFIX"
+`
+
+const runtimeInstallerHeader = `#!/bin/sh
+set -eu
+RUNTIME_VERSION="{{RUNTIME_VERSION}}"
+APP_VERSION="{{APP_VERSION}}"
+PAYLOAD_SHA256="{{SHA256}}"
+PREFIX=""
+UNINSTALL=0
+
+usage() {
+  cat <<EOF
+用法: $0 [--prefix DIR] [--uninstall]
+
+安装 Python 运行时 $RUNTIME_VERSION（供公卫数字员工 $APP_VERSION 使用）。
+默认安装到:
+  root:   /opt/phis-runtime
+  普通用户: ~/.local/lib/phis-runtime
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix) PREFIX="$2"; shift 2 ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "未知参数: $1" >&2; usage; exit 1 ;;
+  esac
+done
+
+if [ -z "$PREFIX" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    PREFIX="/opt/phis-runtime"
+  else
+    PREFIX="$HOME/.local/lib/phis-runtime"
+  fi
+fi
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  [ -x "$PREFIX/uninstall.sh" ] || { echo "未安装: $PREFIX" >&2; exit 1; }
+  exec "$PREFIX/uninstall.sh"
+fi
+
+for bin in tar zstd sha256sum awk; do
+  command -v "$bin" >/dev/null 2>&1 || { echo "缺少依赖: $bin" >&2; exit 1; }
+done
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+START=$(awk '/^__PAYLOAD_BELOW__$/{print NR+1; exit}' "$0")
+tail -n +"$START" "$0" > "$TMP/payload.tar.zst"
+echo "$PAYLOAD_SHA256  $TMP/payload.tar.zst" | sha256sum -c - >/dev/null
+
+echo "安装 Python 运行时 $RUNTIME_VERSION 到 $PREFIX"
+mkdir -p "$PREFIX"
+tar --zstd -xf "$TMP/payload.tar.zst" -C "$PREFIX"
+chmod 755 "$PREFIX/bin/python3" 2>/dev/null || true
+mkdir -p "$PREFIX"
+cat > "$PREFIX/uninstall.sh" <<EOF
+#!/bin/sh
+set -eu
+rm -rf "$PREFIX"
+echo "运行时已卸载: $PREFIX"
+EOF
+chmod 755 "$PREFIX/uninstall.sh"
+
+echo "运行时版本: $("$PREFIX/bin/python3" -V 2>&1)"
+echo "应用启动器会优先使用该运行时（或设置 PHIS_RUNTIME_DIR=$PREFIX）。"
+exit 0
+__PAYLOAD_BELOW__
+`
+
 
 func copyFileTo(src, dst string) error {
 	in, err := os.Open(src)

@@ -12,10 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	linuxInstallerOutput  string
-	linuxInstallerRuntime string
-)
+var linuxInstallerOutput string
 
 var linuxInstallerCmd = &cobra.Command{
 	Use:   "build-linux-installer",
@@ -30,7 +27,7 @@ var linuxInstallerCmd = &cobra.Command{
 
 func init() {
 	linuxInstallerCmd.Flags().StringVar(&linuxInstallerOutput, "output", "", "Output .run path")
-	linuxInstallerCmd.Flags().StringVar(&linuxInstallerRuntime, "runtime", "", "Runtime tarball (default: packaging/debian/phis-runtime-linux-<ver>-x86_64.tar.zst)")
+	
 	rootCmd.AddCommand(linuxInstallerCmd)
 }
 
@@ -43,15 +40,6 @@ func buildLinuxInstaller() error {
 	version := strings.TrimSpace(readFirstLine(filepath.Join(repoRoot, "VERSION")))
 	if version == "" {
 		return fmt.Errorf("缺少 VERSION 文件")
-	}
-
-	runtimeTar := linuxInstallerRuntime
-	if runtimeTar == "" {
-		runtimeTar = filepath.Join(repoRoot, "packaging", "debian",
-			fmt.Sprintf("phis-runtime-linux-%s-x86_64.tar.zst", version))
-	}
-	if _, err := os.Stat(runtimeTar); err != nil {
-		return fmt.Errorf("缺少运行时包 %s（先运行 build-linux-runtime）", runtimeTar)
 	}
 
 	embed := filepath.Join(repoRoot, "launcher", "pkg", "launcher", "embed", "app.pyz")
@@ -80,12 +68,6 @@ func buildLinuxInstaller() error {
 		return fmt.Errorf("build launcher: %w", err)
 	}
 	os.Chmod(filepath.Join(payload, "launcher"), 0o755)
-
-	// 2. Runtime
-	fmt.Println("Extracting runtime")
-	if err := runCmd(payload, "tar", "--zstd", "-xf", runtimeTar); err != nil {
-		return err
-	}
 
 	// 3. 静态文件
 	mustCopy(filepath.Join(repoRoot, "config.toml"), filepath.Join(payload, "config.toml"), 0o644)
@@ -170,6 +152,9 @@ PREFIX=$(cd "$(dirname "$SELF")" && pwd)
 DATA_DIR="${PHIS_DATA_DIR:-$HOME/.local/share/phis-automation-suite}"
 mkdir -p "$DATA_DIR"
 cd "$DATA_DIR"
+if [ -f "$PREFIX/runtime.env" ]; then
+  . "$PREFIX/runtime.env"
+fi
 if [ ! -f config.toml ]; then
   cp "$PREFIX/config.toml" ./config.toml
 fi
@@ -197,12 +182,13 @@ set -eu
 VERSION="{{VERSION}}"
 PAYLOAD_SHA256="{{SHA256}}"
 PREFIX=""
+RUNTIME_DIR=""
 UNINSTALL=0
 NO_DESKTOP=0
 
 usage() {
   cat <<EOF
-用法: $0 [--prefix DIR] [--no-desktop] [--uninstall]
+用法: $0 [--prefix DIR] [--runtime-dir DIR] [--no-desktop] [--uninstall]
 
 默认安装到:
   root:   /opt/phis-automation-suite
@@ -213,6 +199,7 @@ EOF
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) PREFIX="$2"; shift 2 ;;
+    --runtime-dir) RUNTIME_DIR="$2"; shift 2 ;;
     --no-desktop) NO_DESKTOP=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -237,6 +224,20 @@ for bin in tar zstd sha256sum awk; do
   command -v "$bin" >/dev/null 2>&1 || { echo "缺少依赖: $bin" >&2; exit 1; }
 done
 
+if [ -z "$RUNTIME_DIR" ] && [ -n "${PHIS_RUNTIME_DIR:-}" ]; then
+  RUNTIME_DIR="$PHIS_RUNTIME_DIR"
+fi
+if [ -z "$RUNTIME_DIR" ]; then
+  for d in /opt/phis-runtime "$HOME/.local/lib/phis-runtime" /usr/lib/phis-runtime; do
+    if [ -x "$d/bin/python3" ]; then RUNTIME_DIR="$d"; break; fi
+  done
+fi
+if [ -z "$RUNTIME_DIR" ]; then
+  echo "未找到 Python 运行时。请先安装对应版本的 phis-runtime-<ver>-linux-x86_64.run，" >&2
+  echo "或用 --runtime-dir 指定运行时目录。" >&2
+  exit 1
+fi
+
 if [ "$(id -u)" -eq 0 ]; then
   BIN_DIR="/usr/local/bin"
   DESKTOP_DIR="/usr/local/share/applications"
@@ -257,6 +258,12 @@ echo "安装 公卫数字员工 $VERSION 到 $PREFIX"
 mkdir -p "$PREFIX"
 tar --zstd -xf "$TMP/payload.tar.zst" -C "$PREFIX"
 chmod 755 "$PREFIX/launcher" "$PREFIX/phis-automation-suite" "$PREFIX/uninstall.sh"
+
+if [ "$RUNTIME_DIR" != "/opt/phis-runtime" ] && [ "$RUNTIME_DIR" != "/usr/lib/phis-runtime" ] && [ "$RUNTIME_DIR" != "$HOME/.local/lib/phis-runtime" ]; then
+  printf 'PHIS_RUNTIME_DIR=%s\nexport PHIS_RUNTIME_DIR\n' "$RUNTIME_DIR" > "$PREFIX/runtime.env"
+else
+  rm -f "$PREFIX/runtime.env"
+fi
 
 mkdir -p "$BIN_DIR"
 ln -sf "$PREFIX/phis-automation-suite" "$BIN_DIR/phis-automation-suite"

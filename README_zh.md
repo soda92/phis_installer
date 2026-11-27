@@ -79,17 +79,30 @@ CPython 3.11.18 + `constraints-py311.txt` 锁定的依赖，供 Arch/Debian 包�
 
 ## 7. Linux 安装包（.run）
 
+运行时与应用分开打包：
+
 ```bash
-# 先构建运行时（见上一节），再打包
+# 1. 运行时（含 runtime .run）
+./phis-builder build-linux-runtime
+
+# 2. 应用（只含 launcher）
 ./phis-builder build-linux-installer
 ```
 
-产物：`../phis-automation-suite/releases_linux/phis-automation-suite-<VERSION>-linux-x86_64.run`
+产物：
+
+```text
+../phis-automation-suite/releases_linux/phis-runtime-<runtime-version>-linux-x86_64.run
+../phis-automation-suite/releases_linux/phis-automation-suite-<VERSION>-linux-x86_64.run
+```
 
 安装/卸载：
 
 ```bash
-# root 默认装到 /opt/phis-automation-suite
+# 先装运行时（root 默认 /opt/phis-runtime）
+sudo ./phis-runtime-<runtime-version>-linux-x86_64.run
+
+# 再装应用（root 默认 /opt/phis-automation-suite）
 sudo ./phis-automation-suite-<ver>-linux-x86_64.run
 
 # 普通用户默认装到 ~/.local/opt/phis-automation-suite
