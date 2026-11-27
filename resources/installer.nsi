@@ -154,10 +154,15 @@ Function DeployPythonEmbeded
   ; 新启动器使用 PythonPath311；PythonPath 保留给旧版 3.8 启动器回退
   StrCpy $0 "$INSTDIR\python311-embed"
   WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath311" "$0"
-  ReadRegStr $R2 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
-  ${If} ${Errors}
-    ; 全新安装没有旧 3.8 环境时才写兼容键
-    WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$0"
+  ${If} ${FileExists} "$INSTDIR\python38-embed\python.exe"
+    ; 有旧 3.8 环境时，PythonPath 始终指回 3.8（修复被 v27 覆盖为 3.11 的机器）
+    WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$INSTDIR\python38-embed"
+  ${Else}
+    ReadRegStr $R2 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
+    ${If} ${Errors}
+      ; 全新安装没有旧 3.8 环境时才写兼容键
+      WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$0"
+    ${EndIf}
   ${EndIf}
   ; --- Python 部署结束 ---
 
@@ -283,6 +288,10 @@ Section "修复环境" SecRepair
   ${EndIf}
   ${If} ${Errors}
       Call DeployPythonEmbeded
+  ${EndIf}
+  ; 修复时也要恢复旧 3.8 启动器的兼容键（v27 曾把它覆盖成 3.11）
+  ${If} ${FileExists} "$INSTDIR\python38-embed\python.exe"
+    WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$INSTDIR\python38-embed"
   ${EndIf}
   StrCpy $PYTHON_EXE "$0\python.exe"
 
