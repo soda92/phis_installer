@@ -38,8 +38,11 @@ Function .onInit
   ReadRegStr $INSTDIR HKLM "Software\${PRODUCT_NAME}" "InstallDir"
   IfErrors NoInstallFound
   
+  ReadRegStr $PYTHON_EXE HKLM "Software\${PRODUCT_NAME}" "PythonPath311"
+  IfErrors 0 python_found
   ReadRegStr $PYTHON_EXE HKLM "Software\${PRODUCT_NAME}" "PythonPath"
   IfErrors NoPythonPath
+python_found:
 
   ; Check if the installed version is the one we are upgrading FROM
   ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}" "DisplayVersion"

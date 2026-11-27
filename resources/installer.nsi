@@ -107,11 +107,8 @@ Function CleanupOnFailure
   SetRegView 64
   SetOutPath "$INSTDIR"
   DetailPrint "安装失败，正在执行清理..."
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
-  DeleteRegKey HKLM "Software\${PRODUCT_NAME}"
-  ; 兼容性：如果旧键存在，也一并删除
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLD_PRODUCT_NAME}"
-  DeleteRegKey HKLM "Software\${OLD_PRODUCT_NAME}"
+  ; 只清理本次可能写入的 3.11 路径，保留 PythonPath（旧 3.8 启动器仍在使用）
+  DeleteRegValue HKLM "Software\${PRODUCT_NAME}" "PythonPath311"
   DetailPrint "清理完成。"
 FunctionEnd
 
@@ -154,9 +151,14 @@ Function DeployPythonEmbeded
     !insertmacro FAIL "pip 离线安装失败，返回代码: $OUT（详见 $INSTDIR\install.log）"
   ${EndIf}
 
-  ; 将 Python 路径存入变量和我们自己的注册表键
+  ; 新启动器使用 PythonPath311；PythonPath 保留给旧版 3.8 启动器回退
   StrCpy $0 "$INSTDIR\python311-embed"
-  WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$0"
+  WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath311" "$0"
+  ReadRegStr $R2 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
+  ${If} ${Errors}
+    ; 全新安装没有旧 3.8 环境时才写兼容键
+    WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$0"
+  ${EndIf}
   ; --- Python 部署结束 ---
 
   ; 将获取到的 Python 路径存入变量
@@ -274,8 +276,11 @@ SectionEnd
 
 Section "修复环境" SecRepair
   SetRegView 64
-  ; 修复模式下，从我们自己的注册表键读取 Python 路径
-  ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
+  ; 修复模式下优先读取 3.11 路径；旧安装没有 PythonPath311 时回退 PythonPath
+  ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath311"
+  ${If} ${Errors}
+    ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
+  ${EndIf}
   ${If} ${Errors}
       Call DeployPythonEmbeded
   ${EndIf}
@@ -356,7 +361,10 @@ Section "Uninstall"
   SetRegView 64
 
   ; 停止并卸载 Soda 遥测追踪服务
-  ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
+  ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath311"
+  ${If} ${Errors}
+    ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
+  ${EndIf}
   ${If} ${Errors}
     StrCpy $0 "$INSTDIR\python311-embed"
   ${EndIf}
