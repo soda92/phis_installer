@@ -75,3 +75,31 @@ cd ..
 生成 `releases_linux/phis-runtime-linux-<VERSION>-x86_64.tar.zst`，并复制到
 `packaging/arch/` 与 `packaging/debian/`。内容为 python-build-standalone
 CPython 3.11.18 + `constraints-py311.txt` 锁定的依赖，供 Arch/Debian 包内置使用。
+
+
+## 7. Linux 安装包（.run）
+
+```bash
+# 先构建运行时（见上一节），再打包
+./phis-builder build-linux-installer
+```
+
+产物：`../phis-automation-suite/releases_linux/phis-automation-suite-<VERSION>-linux-x86_64.run`
+
+安装/卸载：
+
+```bash
+# root 默认装到 /opt/phis-automation-suite
+sudo ./phis-automation-suite-<ver>-linux-x86_64.run
+
+# 普通用户默认装到 ~/.local/opt/phis-automation-suite
+./phis-automation-suite-<ver>-linux-x86_64.run --prefix ~/apps/phis
+
+# 不创建桌面菜单
+./phis-automation-suite-<ver>-linux-x86_64.run --no-desktop
+
+# 卸载（保留数据目录）
+./phis-automation-suite-<ver>-linux-x86_64.run --uninstall --prefix <安装目录>
+```
+
+安装包包含 launcher、Python 运行时和默认配置，单文件、无需 uv。
