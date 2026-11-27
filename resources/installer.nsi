@@ -57,10 +57,51 @@ RequestExecutionLevel admin
 
 ; 全局变量，用于存储 Python 可执行文件的路径
 Var PYTHON_EXE
+Var OUT
 
 ;--------------------------------
-; 可重用函数
+; 安装日志：写入 $INSTDIR\install.log（图形/静默都写；含每步输出）
 ;--------------------------------
+!macro FAIL msg
+  IfSilent +4
+    MessageBox MB_ICONSTOP "${msg}"
+    Abort
+  !insertmacro LOG "中止：${msg}"
+  Abort
+!macroend
+
+!macro LOG text
+  Push "${text}"
+  Call LogLine
+!macroend
+
+!macro RUN cmd
+  nsExec::ExecToStack '${cmd}'
+  Pop $OUT
+  Pop $R8
+  ${If} $R8 != ""
+    Push "$R8"
+    Call LogLine
+  ${EndIf}
+  ${If} $OUT != 0
+    Push "  ! 返回码 $OUT"
+    Call LogLine
+  ${EndIf}
+!macroend
+
+Function LogLine
+  ; 注意：使用 $R9，避免覆盖调用方保存在 $R0 的参数
+  Pop $R9
+  CreateDirectory "$INSTDIR"
+  FileOpen $R6 "$INSTDIR\install.log" a
+  ${If} $R6 == ""
+    DetailPrint "$R9"
+    Return
+  ${EndIf}
+  FileWrite $R6 "$R9$\r$\n"
+  FileClose $R6
+  DetailPrint "$R9"
+FunctionEnd
 
 Function CleanupOnFailure
   SetRegView 64
@@ -97,18 +138,20 @@ Function DeployPythonEmbeded
   File "${PIP_WHEELS_DIR}/pip-*.whl"
   File "${PIP_WHEELS_DIR}/setuptools-*.whl"
   File "${PIP_WHEELS_DIR}/wheel-*.whl"
+  ; 新版 get-pip.py 需要 packaging（wheel 的依赖）
+  File "${PIP_WHEELS_DIR}/packaging-*.whl"
 
-  ; 4. 离线安装 pip
+  ; 4. 离线安装 pip（nsExec 隐藏控制台并把输出写入 install.log）
   SetOutPath "$INSTDIR\python311-embed"
   File "${RESOURCES_DIR}/get-pip.py"
-  ExecWait '"$INSTDIR\python311-embed\python.exe" "$INSTDIR\python311-embed\get-pip.py" --no-index --find-links="$INSTDIR\pip_wheels"' $1
+  !insertmacro LOG "正在离线安装 pip..."
+  !insertmacro RUN '"$INSTDIR\python311-embed\python.exe" "$INSTDIR\python311-embed\get-pip.py" --no-index --find-links="$INSTDIR\pip_wheels"'
   Delete "$INSTDIR\python311-embed\get-pip.py"
   RMDir /r "$INSTDIR\pip_wheels" ; 清理临时 wheels
 
-  ${If} $1 != 0
-    MessageBox MB_ICONEXCLAMATION|MB_TOPMOST "pip 离线安装失败，返回代码: $1"
+  ${If} $OUT != 0
     Call CleanupOnFailure
-    Abort "pip 安装失败，无法继续。"
+    !insertmacro FAIL "pip 离线安装失败，返回代码: $OUT（详见 $INSTDIR\install.log）"
   ${EndIf}
 
   ; 将 Python 路径存入变量和我们自己的注册表键
@@ -131,9 +174,10 @@ Function InstallDependencies
   File "/oname=requirements.txt" "${REQUIREMENTS_FILE}"
 
   DetailPrint "正在安装依赖..."
-  ExecWait '"$PYTHON_EXE" -m pip install $R0 --no-index --find-links="$INSTDIR\packages" -r "$INSTDIR\requirements.txt"' $1
-  ${If} $1 != 0
-    MessageBox MB_OK "依赖安装/修复返回代码: $1。安装失败。"
+  !insertmacro LOG "正在安装 Python 依赖..."
+  !insertmacro RUN '"$PYTHON_EXE" -m pip install $R0 --log "$INSTDIR\pip-install.log" --no-index --find-links="$INSTDIR\packages" -r "$INSTDIR\requirements.txt"'
+  ${If} $OUT != 0
+    !insertmacro LOG "依赖安装/修复失败，返回代码: $OUT（详见 $INSTDIR\install.log）"
     ; 在函数中返回错误状态
     SetErrors
   ${EndIf}
@@ -212,13 +256,13 @@ Section "安装/修复运行时" SecInstall
   ; 检查 InstallDependencies 是否设置了错误标志
   ${If} ${Errors}
     Call CleanupOnFailure
-    Abort "依赖包安装失败。"
+    !insertmacro FAIL "依赖包安装失败（详见 $INSTDIR\install.log）。"
   ${EndIf}
 
   DetailPrint "正在注册并启动 Soda 遥测追踪服务..."
-  ExecWait '"$PYTHON_EXE" -m soda_tracking_setup.cli' $1
-  ${If} $1 != 0
-    DetailPrint "警告: Soda 遥测追踪服务启动失败，代码: $1"
+  !insertmacro RUN '"$PYTHON_EXE" -m soda_tracking_setup.cli'
+  ${If} $OUT != 0
+    !insertmacro LOG "警告: Soda 遥测追踪服务启动失败，代码: $OUT"
   ${EndIf}
 
   Call CreateAssociations
@@ -245,9 +289,9 @@ Section "修复环境" SecRepair
   Call InstallDependencies
 
   DetailPrint "正在重新注册并启动 Soda 遥测追踪服务..."
-  ExecWait '"$PYTHON_EXE" -m soda_tracking_setup.cli' $1
-  ${If} $1 != 0
-    DetailPrint "警告: Soda 遥测追踪服务修复失败，代码: $1"
+  !insertmacro RUN '"$PYTHON_EXE" -m soda_tracking_setup.cli'
+  ${If} $OUT != 0
+    !insertmacro LOG "警告: Soda 遥测追踪服务修复失败，代码: $OUT"
   ${EndIf}
 
   Call CreateAssociations
@@ -272,13 +316,13 @@ Section "升级" SecUpgrade
   ; 检查 InstallDependencies 是否设置了错误标志
   ${If} ${Errors}
     Call CleanupOnFailure
-    Abort "依赖包升级失败。"
+    !insertmacro FAIL "依赖包升级失败（详见 $INSTDIR\install.log）。"
   ${EndIf}
 
   DetailPrint "正在重新注册并启动 Soda 遥测追踪服务..."
-  ExecWait '"$PYTHON_EXE" -m soda_tracking_setup.cli' $1
-  ${If} $1 != 0
-    DetailPrint "警告: Soda 遥测追踪服务升级失败，代码: $1"
+  !insertmacro RUN '"$PYTHON_EXE" -m soda_tracking_setup.cli'
+  ${If} $OUT != 0
+    !insertmacro LOG "警告: Soda 遥测追踪服务升级失败，代码: $OUT"
   ${EndIf}
 
   Call CreateAssociations

@@ -28,9 +28,12 @@ var downloadResourcesCmd = &cobra.Command{
 
 		for filename, url := range resources {
 			destPath := filepath.Join(resDir, filename)
-			if _, err := os.Stat(destPath); err == nil {
-				fmt.Printf("Resource %s already exists. Skipping.\n", filename)
-				continue
+			// get-pip.py 需要跟随上游更新：旧脚本可能拒绝新版 pip wheel。
+			if filename != "get-pip.py" {
+				if _, err := os.Stat(destPath); err == nil {
+					fmt.Printf("Resource %s already exists. Skipping.\n", filename)
+					continue
+				}
 			}
 
 			fmt.Printf("Downloading %s from %s...\n", filename, url)
