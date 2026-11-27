@@ -418,6 +418,18 @@ ExistingInstallationFound:
   ${VersionCompare} "${PRODUCT_VERSION}" "$R1" $R0
   ; $R0=0: 版本相同; $R0=1: 当前包版本新; $R0=2: 已安装版本新
 
+  ; 静默安装不能弹出确认框（SSH/无人值守会永久卡住），直接按版本选择动作
+  ${If} ${Silent}
+    ${If} $R0 == 0
+      Goto DoRepair
+    ${ElseIf} $R0 == 1
+      Goto DoUpgrade
+    ${Else}
+      DetailPrint "已安装更高版本 ($R1)，静默模式中止。"
+      Abort
+    ${EndIf}
+  ${EndIf}
+
   ${If} $R0 == 0
     ; 版本相同，提示修复
     MessageBox MB_YESNO|MB_ICONQUESTION \
