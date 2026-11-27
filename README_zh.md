@@ -64,3 +64,14 @@ cd ..
 
 ## 配置
 配置文件位于 `resources/config.toml`。
+
+
+## 6. Linux 运行时（自带 Python）
+
+```bash
+./phis-builder build-linux-runtime
+```
+
+生成 `releases_linux/phis-runtime-linux-<VERSION>-x86_64.tar.zst`，并复制到
+`packaging/arch/` 与 `packaging/debian/`。内容为 python-build-standalone
+CPython 3.11.18 + `constraints-py311.txt` 锁定的依赖，供 Arch/Debian 包内置使用。

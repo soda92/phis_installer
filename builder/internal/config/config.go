@@ -39,3 +39,15 @@ func GetResourcesDir() string {
     }
     return "resources" // Fallback
 }
+
+func GetLinuxRuntimePythonVersion() string {
+	return viper.GetString("linux_runtime.python_version")
+}
+
+func GetLinuxRuntimeStandaloneURL() string {
+	return viper.GetString("linux_runtime.standalone_url")
+}
+
+func GetLinuxRuntimeStandaloneSHA256() string {
+	return viper.GetString("linux_runtime.standalone_sha256")
+}
