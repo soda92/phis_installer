@@ -81,11 +81,9 @@ Function DeployPythonEmbeded
   ; --- 升级时总是重新部署嵌入式 Python, 兼容从 1.5 版本 (系统Python) 的升级 ---
   DetailPrint "正在部署嵌入式 Python 3.11..."
   SetOutPath "$INSTDIR"
-  ; 1. 解压 Python 嵌入版
-  File "${RESOURCES_DIR}/python-3.11.9-embed-amd64.zip"
-  CreateDirectory "$INSTDIR\python311-embed"
-  nsisunz::UnzipToLog "$INSTDIR\python-3.11.9-embed-amd64.zip" "$INSTDIR\python311-embed"
-  Delete "$INSTDIR\python-3.11.9-embed-amd64.zip"
+  ; 1. 写入 Python 嵌入版（构建时已解压，避免依赖 32 位 nsisunz 插件）
+  SetOutPath "$INSTDIR\python311-embed"
+  File /r "${PYTHON_EMBED_DIR}\*.*"
 
   ; 2. 覆盖 ._pth 文件以启用 site-packages
   DetailPrint "配置 Python 环境..."

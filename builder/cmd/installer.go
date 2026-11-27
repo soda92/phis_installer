@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"builder/internal/config"
 	"builder/internal/deps"
@@ -39,6 +40,25 @@ var installerCmd = &cobra.Command{
 		buildDir := "build"
 		if err := os.MkdirAll(buildDir, 0755); err != nil {
 			fmt.Println("Error creating build dir:", err)
+			os.Exit(1)
+		}
+
+		// 展开 Python embed 包：安装脚本用 `File /r` 直接写入文件，
+		// 不再依赖 32 位的 nsisunz 插件（64 位 makensis 也能编译）。
+		embedZip, err := findPythonEmbedZip(config.GetResourcesDir())
+		if err != nil {
+			fmt.Println("Error locating Python embed zip:", err)
+			os.Exit(1)
+		}
+		embedDir := filepath.Join(buildDir, "python311-embed")
+		fmt.Printf("Extracting %s -> %s\n", embedZip, embedDir)
+		if err := utils.ExtractZip(embedZip, embedDir); err != nil {
+			fmt.Println("Error extracting Python embed zip:", err)
+			os.Exit(1)
+		}
+		absEmbedDir, err := filepath.Abs(embedDir)
+		if err != nil {
+			fmt.Println("Error resolving embed dir:", err)
 			os.Exit(1)
 		}
 
@@ -109,7 +129,8 @@ var installerCmd = &cobra.Command{
 			"PACKAGES_DIR":     filepath.Join(absBuildDir, "packages"),
 			"PIP_WHEELS_DIR":   filepath.Join(absBuildDir, "pip_wheels"),
 			"REQUIREMENTS_FILE": absResolvedReq,
-			"RESOURCES_DIR":    absResDir,
+			"RESOURCES_DIR":     absResDir,
+			"PYTHON_EMBED_DIR":  absEmbedDir,
 		}
 
 		if err := nsis.CompileNSIS(scriptPath, defines); err != nil {
@@ -119,6 +140,23 @@ var installerCmd = &cobra.Command{
 
 		fmt.Println("Installer build complete. Output:", installerOutput)
 	},
+}
+
+// findPythonEmbedZip 从静态资源里找到 python-*-embed-amd64.zip。
+func findPythonEmbedZip(resDir string) (string, error) {
+	for name := range config.GetStaticResources() {
+		if strings.HasPrefix(name, "python-") && strings.HasSuffix(name, "-embed-amd64.zip") {
+			path := filepath.Join(resDir, name)
+			if _, err := os.Stat(path); err == nil {
+				return path, nil
+			}
+		}
+	}
+	matches, err := filepath.Glob(filepath.Join(resDir, "python-*-embed-amd64.zip"))
+	if err == nil && len(matches) > 0 {
+		return matches[0], nil
+	}
+	return "", fmt.Errorf("未找到 python-*-embed-amd64.zip（请先运行 download-resources）")
 }
 
 func init() {
