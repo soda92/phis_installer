@@ -15,6 +15,61 @@ import (
 	"builder/internal/utils"
 )
 
+// RuntimePythonVersion 是当前安装包内嵌的 Python 运行时版本。
+const RuntimePythonVersion = "3.11"
+
+const pythonMarkerPrefix = "# python: "
+
+// SnapshotPythonVersion 读取依赖快照中的运行时版本标记。
+// 早期快照没有标记，按 3.8 处理（v25 及以前）。
+func SnapshotPythonVersion(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return "3.8"
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for i := 0; i < 5 && scanner.Scan(); i++ {
+		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, pythonMarkerPrefix) {
+			return strings.TrimSpace(strings.TrimPrefix(line, pythonMarkerPrefix))
+		}
+	}
+	return "3.8"
+}
+
+// HasPythonMarker 判断快照是否包含运行时版本标记。
+func HasPythonMarker(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	for i := 0; i < 5 && scanner.Scan(); i++ {
+		if strings.HasPrefix(strings.TrimSpace(scanner.Text()), pythonMarkerPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// WriteSnapshotPythonMarker 在依赖快照顶部写入运行时版本标记。
+func WriteSnapshotPythonMarker(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(raw), "\n")
+	if len(lines) > 0 && strings.HasPrefix(strings.TrimSpace(lines[0]), pythonMarkerPrefix) {
+		lines = lines[1:]
+	}
+	marker := pythonMarkerPrefix + RuntimePythonVersion
+	content := marker + "\n" + strings.Join(lines, "\n")
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
 // ParseReqFile parses a requirements file into a map for fast lookup
 func ParseReqFile(path string) (map[string]struct{}, error) {
 	pkgs := make(map[string]struct{})
@@ -65,6 +120,20 @@ func GetDiffPackages(fromVer, toVer string) ([]string, error) {
 				toFile = filepath.Join(resDir, config.GetRequirementsFile())
 			}
 		}
+	}
+
+	// Python 运行时变更无法通过差量升级包完成，必须先拒绝。
+	fromPython := SnapshotPythonVersion(fromFile)
+	toPython := SnapshotPythonVersion(toFile)
+	if toVer == config.GetVersion() && !HasPythonMarker(toFile) {
+		// 当前版本的目标依赖来自 pyproject 解析结果，没有快照标记。
+		toPython = RuntimePythonVersion
+	}
+	if fromPython != toPython {
+		return nil, fmt.Errorf(
+			"Python runtime changed (%s -> %s): 差量升级包不包含运行时，请构建并分发完整安装包",
+			fromPython, toPython,
+		)
 	}
 
 	fromPkgs, err := ParseReqFile(fromFile)

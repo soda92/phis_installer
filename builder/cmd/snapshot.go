@@ -88,7 +88,13 @@ var snapshotCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
-		fmt.Println("Snapshot created.")
+		// 记录运行时版本，供 build-upgrade 判断能否走差量升级。
+		if err := deps.WriteSnapshotPythonMarker(destFile); err != nil {
+			fmt.Println("Error writing python marker to snapshot:", err)
+			os.Exit(1)
+		}
+
+		fmt.Printf("Snapshot created for Python %s.\n", deps.RuntimePythonVersion)
 	},
 }
 
