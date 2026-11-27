@@ -79,18 +79,18 @@ Function DeployPythonEmbeded
   SetOutPath "$INSTDIR"
 
   ; --- 升级时总是重新部署嵌入式 Python, 兼容从 1.5 版本 (系统Python) 的升级 ---
-  DetailPrint "正在部署嵌入式 Python 3.8..."
+  DetailPrint "正在部署嵌入式 Python 3.11..."
   SetOutPath "$INSTDIR"
   ; 1. 解压 Python 嵌入版
-  File "${RESOURCES_DIR}/python-3.8.10-embed-amd64.zip"
-  CreateDirectory "$INSTDIR\python38-embed"
-  nsisunz::UnzipToLog "$INSTDIR\python-3.8.10-embed-amd64.zip" "$INSTDIR\python38-embed"
-  Delete "$INSTDIR\python-3.8.10-embed-amd64.zip"
+  File "${RESOURCES_DIR}/python-3.11.9-embed-amd64.zip"
+  CreateDirectory "$INSTDIR\python311-embed"
+  nsisunz::UnzipToLog "$INSTDIR\python-3.11.9-embed-amd64.zip" "$INSTDIR\python311-embed"
+  Delete "$INSTDIR\python-3.11.9-embed-amd64.zip"
 
   ; 2. 覆盖 ._pth 文件以启用 site-packages
   DetailPrint "配置 Python 环境..."
-  SetOutPath "$INSTDIR\python38-embed"
-  File "${RESOURCES_DIR}/python38._pth"
+  SetOutPath "$INSTDIR\python311-embed"
+  File "${RESOURCES_DIR}/python311._pth"
 
   ; 3. 为离线安装 pip 创建临时目录并复制 wheels
   DetailPrint "正在准备离线安装 pip..."
@@ -101,10 +101,10 @@ Function DeployPythonEmbeded
   File "${PIP_WHEELS_DIR}/wheel-*.whl"
 
   ; 4. 离线安装 pip
-  SetOutPath "$INSTDIR\python38-embed"
+  SetOutPath "$INSTDIR\python311-embed"
   File "${RESOURCES_DIR}/get-pip.py"
-  ExecWait '"$INSTDIR\python38-embed\python.exe" "$INSTDIR\python38-embed\get-pip.py" --no-index --find-links="$INSTDIR\pip_wheels"' $1
-  Delete "$INSTDIR\python38-embed\get-pip.py"
+  ExecWait '"$INSTDIR\python311-embed\python.exe" "$INSTDIR\python311-embed\get-pip.py" --no-index --find-links="$INSTDIR\pip_wheels"' $1
+  Delete "$INSTDIR\python311-embed\get-pip.py"
   RMDir /r "$INSTDIR\pip_wheels" ; 清理临时 wheels
 
   ${If} $1 != 0
@@ -114,7 +114,7 @@ Function DeployPythonEmbeded
   ${EndIf}
 
   ; 将 Python 路径存入变量和我们自己的注册表键
-  StrCpy $0 "$INSTDIR\python38-embed"
+  StrCpy $0 "$INSTDIR\python311-embed"
   WriteRegStr HKLM "Software\${PRODUCT_NAME}" "PythonPath" "$0"
   ; --- Python 部署结束 ---
 
@@ -316,7 +316,7 @@ Section "Uninstall"
   ; 停止并卸载 Soda 遥测追踪服务
   ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "PythonPath"
   ${If} ${Errors}
-    StrCpy $0 "$INSTDIR\python38-embed"
+    StrCpy $0 "$INSTDIR\python311-embed"
   ${EndIf}
   ${If} ${FileExists} "$0\python.exe"
     DetailPrint "正在停止并卸载 Soda 遥测追踪服务..."

@@ -88,6 +88,15 @@ func GetDiffPackages(fromVer, toVer string) ([]string, error) {
 	return diff, nil
 }
 
+// constraintArgs 返回运行时版本锁文件（如果存在）。
+func constraintArgs() []string {
+	path := filepath.Join(config.GetResourcesDir(), "constraints-py311.txt")
+	if _, err := os.Stat(path); err == nil {
+		return []string{"-c", path}
+	}
+	return nil
+}
+
 func DownloadDeps(packages []string, targetDir string) error {
 	if len(packages) == 0 {
 		return nil
@@ -129,12 +138,13 @@ func DownloadReqFile(reqFile, targetDir string) (string, error) {
 	}
 
 	args := []string{"-m", "pip", "download", "-r", resolvedReq, "-d", targetDir, "-i", indexURL}
+	args = append(args, constraintArgs()...)
 
 	if runtime.GOOS == "linux" {
 		// Use --no-deps because we hopefully resolved everything or are forced to
 		args = append(args,
 			"--platform", "win_amd64",
-			"--python-version", "3.8",
+			"--python-version", "3.11",
 			"--no-deps",
 		)
 	}
@@ -169,17 +179,18 @@ func ResolveReqFile(reqFile, targetDir string) (string, error) {
 
 	uvPath, err := exec.LookPath("uv")
 	if err == nil && runtime.GOOS == "linux" {
-		fmt.Println("Resolving dependencies with uv (cross-platform target: win_amd64, python 3.8)...")
+		fmt.Println("Resolving dependencies with uv (cross-platform target: win_amd64, python 3.11)...")
 		resolvedReq = filepath.Join(targetDir, "requirements.txt")
 
 		uvArgs := []string{"pip", "compile",
 			reqFile,
 			"-o", resolvedReq,
-			"--python-version", "3.8",
+			"--python-version", "3.11",
 			"--python-platform", "x86_64-pc-windows-msvc",
 			"--index-url", indexURL,
 			"--no-emit-index-url",
 		}
+		uvArgs = append(uvArgs, constraintArgs()...)
 		uvCmd := exec.Command(uvPath, uvArgs...)
 		uvCmd.Stdout = os.Stdout
 		uvCmd.Stderr = os.Stderr
