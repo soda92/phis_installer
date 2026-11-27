@@ -35,6 +35,8 @@ googleapis-common-protos==1.76.0
     # via
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
+greenlet==3.5.6
+    # via sqlalchemy
 grpcio==1.85.4
     # via opentelemetry-exporter-otlp-proto-grpc
 humanfriendly==10.0
@@ -174,11 +176,11 @@ soda-tracking-service==1.0.6
     # via phis-automation-suite (../phis-automation-suite/pyproject.toml)
 soupsieve==2.10
     # via beautifulsoup4
-sqlalchemy==2.1.9
+sqlalchemy==2.0.58
     # via
     #   -c resources/constraints-py311.txt
     #   sqlmodel
-sqlmodel==0.0.50
+sqlmodel==0.0.29
     # via
     #   -c resources/constraints-py311.txt
     #   phis-automation-suite (../phis-automation-suite/pyproject.toml)
@@ -202,7 +204,6 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   sqlalchemy
-    #   sqlmodel
     #   typing-inspection
 typing-inspection==0.4.5
     # via pydantic
