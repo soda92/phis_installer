@@ -1,5 +1,12 @@
 # Phis Installer Builder
 
+> **⚠️ 本仓库已停止维护。**
+>
+> 主代码已迁移至 `phis-automation-suite` 仓库：  
+> https://gitee.com/beijing-unlimited-video/phis-automation-suite 的 `phis_installer/` 目录。  
+> 本仓库仅保留作为历史归档，请勿在此提交新功能或修复。
+
+
 [English](README.md) | [中文](README_zh.md)
 
 NSIS 安装包构建工具，用于构建 Windows 安装程序并管理 Python 依赖更新。

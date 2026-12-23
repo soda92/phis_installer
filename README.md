@@ -1,4 +1,10 @@
 # Phis Installer Builder
+> **⚠️ This repository is no longer maintained.**
+>
+> The main code has moved to the `phis-automation-suite` repository:  
+> https://gitee.com/beijing-unlimited-video/phis-automation-suite under `phis_installer/`.  
+> This repository is kept for historical reference only; please do not submit new changes here.
+
 
 [English](README.md) | [中文](README_zh.md)
 
